@@ -126,6 +126,27 @@ def test_valid_packet_passes(tmp_path: Path) -> None:
             ),
             "references missing column",
         ),
+        (
+            lambda packet: _write_json(
+                packet / "specs" / "score.json",
+                {
+                    "group_by": ["missing_group"],
+                    "id": "score",
+                    "kind": "line",
+                    "path": "specs/score.json",
+                    "table": "metrics",
+                    "time_start": "iteration",
+                    "time_end": "missing_end",
+                    "x": "iteration",
+                    "y": "score",
+                },
+            ),
+            "references missing column",
+        ),
+        (
+            lambda packet: _add_boolean_column(packet, "1"),
+            "failed boolean parsing",
+        ),
     ],
 )
 def test_rejects_contract_violations(tmp_path: Path, mutate, message: str) -> None:
@@ -147,6 +168,28 @@ def test_rejects_checksum_mismatch(tmp_path: Path) -> None:
     )
 
     with pytest.raises(PacketProtocolError, match="checksum mismatch"):
+        validate_packet(packet, _policy())
+
+
+def test_rejects_non_standard_json_constants(tmp_path: Path) -> None:
+    packet = _write_valid_packet(tmp_path)
+    (packet / "manifest.json").write_text('{"artifact_type": NaN}\n', encoding="utf-8")
+
+    with pytest.raises(PacketProtocolError, match="valid JSON"):
+        validate_packet(packet, _policy())
+
+
+def test_finalize_can_refresh_artifacts_without_validation(tmp_path: Path) -> None:
+    packet = _write_valid_packet(tmp_path)
+    manifest = _read_manifest(packet)
+    (packet / "tables" / "metrics.csv").write_text(
+        "run_id,iteration,score\nrun-1,bad,0.1\n",
+        encoding="utf-8",
+    )
+
+    finalize_packet(packet, manifest, _policy(), validate=False)
+
+    with pytest.raises(PacketProtocolError, match="failed integer parsing"):
         validate_packet(packet, _policy())
 
 
@@ -287,4 +330,15 @@ def _duplicate_first_table(packet: Path) -> None:
 def _duplicate_first_plot_spec(packet: Path) -> None:
     manifest = _read_manifest(packet)
     manifest["plot_specs"].append(dict(manifest["plot_specs"][0]))
+    _write_manifest(packet, manifest)
+
+
+def _add_boolean_column(packet: Path, value: str) -> None:
+    manifest = _read_manifest(packet)
+    columns = manifest["tables"][0]["columns"]
+    columns["enabled"] = {"dtype": "boolean", "unit": None, "nullable": False}
+    (packet / "tables" / "metrics.csv").write_text(
+        f"run_id,iteration,score,enabled\nrun-1,1,0.1,{value}\n",
+        encoding="utf-8",
+    )
     _write_manifest(packet, manifest)

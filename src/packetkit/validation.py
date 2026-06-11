@@ -42,18 +42,25 @@ COLUMN_REFERENCE_FIELDS = frozenset(
         "group",
         "series",
         "category",
+        "column",
         "stack",
         "start",
         "end",
         "time",
+        "time_start",
+        "time_end",
         "node",
         "edge",
         "latitude",
         "longitude",
         "sort_by",
+        "weight",
+        "facet",
+        "row",
+        "label_column",
     }
 )
-MULTI_COLUMN_REFERENCE_FIELDS = frozenset({"columns", "values", "groups"})
+MULTI_COLUMN_REFERENCE_FIELDS = frozenset({"columns", "values", "groups", "group_by"})
 
 
 def validate_packet(packet_dir: str | Path, policy: PacketPolicy) -> dict[str, Any]:
@@ -80,6 +87,7 @@ def finalize_packet(
     policy: PacketPolicy,
     *,
     max_iterations: int = 10,
+    validate: bool = True,
 ) -> dict[str, Any]:
     """Write manifest/checksums, stabilize packet size, and validate the result."""
 
@@ -94,7 +102,8 @@ def finalize_packet(
         write_checksums(packet_path)
         actual_size = packet_size_bytes(packet_path)
         if working.get("packet_size_bytes") == actual_size:
-            validate_packet(packet_path, policy)
+            if validate:
+                validate_packet(packet_path, policy)
             return working
         working["packet_size_bytes"] = actual_size
     raise PacketProtocolError("packet size did not stabilize while finalizing manifest")
@@ -423,9 +432,9 @@ def _parse_typed_value(value: str, dtype: str, label: str) -> Any:
                 raise ValueError(value)
             return parsed
         if dtype == "boolean":
-            if value.lower() not in {"true", "false", "1", "0", "yes", "no"}:
+            if value.lower() not in {"true", "false"}:
                 raise ValueError(value)
-            return value.lower() in {"true", "1", "yes"}
+            return value.lower() == "true"
         if dtype == "datetime":
             return _parse_utc_datetime(value, label)
         if dtype == "string":
@@ -452,8 +461,11 @@ def _parse_utc_datetime(value: Any, label: str) -> datetime:
 
 def _load_json_object(path: Path, label: str) -> dict[str, Any]:
     try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as exc:
+        payload = json.loads(
+            path.read_text(encoding="utf-8"),
+            parse_constant=_reject_json_constant,
+        )
+    except (json.JSONDecodeError, ValueError) as exc:
         raise PacketProtocolError(f"{label} must be valid JSON: {path}") from exc
     if not isinstance(payload, dict):
         raise PacketProtocolError(f"{label} must be a JSON object: {path}")
@@ -479,3 +491,7 @@ def _required_string(payload: dict[str, Any], field_name: str, label: str) -> st
 
 def _is_blank(value: str | None) -> bool:
     return value is None or value == ""
+
+
+def _reject_json_constant(value: str) -> None:
+    raise ValueError(f"invalid JSON constant: {value}")

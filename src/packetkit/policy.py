@@ -126,7 +126,10 @@ def load_policy(path: str | Path) -> PacketPolicy:
 
     policy_path = Path(path)
     try:
-        payload = json.loads(policy_path.read_text(encoding="utf-8"))
+        payload = json.loads(
+            policy_path.read_text(encoding="utf-8"),
+            parse_constant=_reject_json_constant,
+        )
     except json.JSONDecodeError as exc:
         raise ValueError(f"policy must be valid JSON: {policy_path}") from exc
     if not isinstance(payload, dict):
@@ -194,3 +197,7 @@ def _string_list(value: Any) -> list[str]:
     if any(not isinstance(item, str) or not item for item in value):
         raise ValueError("policy list fields must contain only non-empty strings")
     return value
+
+
+def _reject_json_constant(value: str) -> None:
+    raise ValueError(f"invalid JSON constant: {value}")

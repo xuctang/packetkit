@@ -6,7 +6,7 @@ import csv
 import json
 import math
 import re
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -33,7 +33,6 @@ MANIFEST_REQUIRED_FIELDS = frozenset(
 TABLE_REQUIRED_FIELDS = frozenset({"name", "path", "primary_key", "columns"})
 COLUMN_REQUIRED_FIELDS = frozenset({"dtype", "unit", "nullable"})
 PLOT_SPEC_REQUIRED_FIELDS = frozenset({"id", "path", "kind", "table"})
-STYLE_FIELD_RE = re.compile(r"style|color|font|dpi|fig|title|label|grid|marker|line", re.I)
 COLUMN_REFERENCE_FIELDS = frozenset(
     {
         "x",
@@ -315,7 +314,7 @@ def _collect_column_refs(spec: dict[str, Any]) -> set[str]:
 def _reject_style_fields(value: Any, context: str, policy: PacketPolicy) -> None:
     if isinstance(value, dict):
         for key, nested in value.items():
-            if key in policy.forbidden_style_keys or STYLE_FIELD_RE.search(key):
+            if key in policy.forbidden_style_keys:
                 raise PacketProtocolError(f"{context} contains styling field: {key}")
             _reject_style_fields(nested, f"{context}.{key}", policy)
     elif isinstance(value, list):
@@ -427,9 +426,14 @@ def _parse_utc_datetime(value: Any, label: str) -> datetime:
         raise PacketProtocolError(f"{label} must be a non-empty datetime string")
     try:
         text = value[:-1] + "+00:00" if value.endswith("Z") else value
-        return datetime.fromisoformat(text)
+        parsed = datetime.fromisoformat(text)
     except ValueError as exc:
         raise PacketProtocolError(f"{label} is not a valid datetime: {value}") from exc
+    if parsed.tzinfo is None:
+        raise PacketProtocolError(f"{label} must include UTC timezone information")
+    if parsed.utcoffset() != UTC.utcoffset(None):
+        raise PacketProtocolError(f"{label} must be UTC")
+    return parsed
 
 
 def _load_json_object(path: Path, label: str) -> dict[str, Any]:

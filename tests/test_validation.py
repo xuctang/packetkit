@@ -63,6 +63,20 @@ def test_valid_packet_passes(tmp_path: Path) -> None:
             ),
             "references missing column",
         ),
+        (
+            lambda packet: _mutate_manifest(
+                packet,
+                {"created_at_utc": "2026-05-28T00:00:00"},
+            ),
+            "UTC timezone",
+        ),
+        (
+            lambda packet: _mutate_manifest(
+                packet,
+                {"created_at_utc": "2026-05-28T00:00:00-08:00"},
+            ),
+            "must be UTC",
+        ),
     ],
 )
 def test_rejects_contract_violations(tmp_path: Path, mutate, message: str) -> None:
@@ -108,6 +122,17 @@ def test_rejects_oversized_packet(tmp_path: Path) -> None:
 
     with pytest.raises(PacketProtocolError, match="exceeds repo-local cap"):
         validate_packet(packet, PacketPolicy(repo_name="ExampleRepo", packet_size_cap_bytes=1))
+
+
+def test_allows_non_style_key_containing_style_substring(tmp_path: Path) -> None:
+    packet = _write_valid_packet(tmp_path)
+    spec_path = packet / "specs" / "score.json"
+    spec = json.loads(spec_path.read_text(encoding="utf-8"))
+    spec["baseline_column"] = "score"
+    _write_json(spec_path, spec)
+    _write_manifest(packet, _read_manifest(packet))
+
+    validate_packet(packet, _policy())
 
 
 def _write_valid_packet(tmp_path: Path) -> Path:
@@ -188,3 +213,9 @@ def _write_manifest(packet: Path, payload: dict[str, object]) -> None:
 
 def _read_manifest(packet: Path) -> dict[str, object]:
     return json.loads((packet / "manifest.json").read_text(encoding="utf-8"))
+
+
+def _mutate_manifest(packet: Path, updates: dict[str, object]) -> None:
+    manifest = _read_manifest(packet)
+    manifest.update(updates)
+    _write_manifest(packet, manifest)

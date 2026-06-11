@@ -43,7 +43,10 @@ FORBIDDEN_STYLE_KEYS = frozenset(
         "export",
         "export_format",
         "line_style",
+        "line_styles",
         "linestyle",
+        "legend_label",
+        "legend_labels",
         "marker_style",
         "marker",
     }

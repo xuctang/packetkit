@@ -77,6 +77,55 @@ def test_valid_packet_passes(tmp_path: Path) -> None:
             ),
             "must be UTC",
         ),
+        (
+            lambda packet: _mutate_manifest(packet, {"tables": []}),
+            "tables must not be empty",
+        ),
+        (
+            lambda packet: _mutate_manifest(packet, {"plot_specs": []}),
+            "plot_specs must not be empty",
+        ),
+        (
+            lambda packet: _mutate_first_table(packet, {"primary_key": ["run_id", "run_id"]}),
+            "primary_key contains duplicate columns",
+        ),
+        (
+            lambda packet: _duplicate_first_table(packet),
+            "duplicate table path",
+        ),
+        (
+            lambda packet: _duplicate_first_plot_spec(packet),
+            "duplicate plot spec path",
+        ),
+        (
+            lambda packet: _write_json(
+                packet / "specs" / "score.json",
+                {
+                    "id": "score",
+                    "kind": "line",
+                    "path": "specs/mismatch.json",
+                    "table": "metrics",
+                    "x": "iteration",
+                    "y": "score",
+                },
+            ),
+            "path does not match manifest",
+        ),
+        (
+            lambda packet: _write_json(
+                packet / "specs" / "score.json",
+                {
+                    "id": "score",
+                    "kind": "line",
+                    "path": "specs/score.json",
+                    "sort_by": "missing",
+                    "table": "metrics",
+                    "x": "iteration",
+                    "y": "score",
+                },
+            ),
+            "references missing column",
+        ),
     ],
 )
 def test_rejects_contract_violations(tmp_path: Path, mutate, message: str) -> None:
@@ -218,4 +267,24 @@ def _read_manifest(packet: Path) -> dict[str, object]:
 def _mutate_manifest(packet: Path, updates: dict[str, object]) -> None:
     manifest = _read_manifest(packet)
     manifest.update(updates)
+    _write_manifest(packet, manifest)
+
+
+def _mutate_first_table(packet: Path, updates: dict[str, object]) -> None:
+    manifest = _read_manifest(packet)
+    manifest["tables"][0].update(updates)
+    _write_manifest(packet, manifest)
+
+
+def _duplicate_first_table(packet: Path) -> None:
+    manifest = _read_manifest(packet)
+    duplicate = dict(manifest["tables"][0])
+    duplicate["name"] = "metrics_copy"
+    manifest["tables"].append(duplicate)
+    _write_manifest(packet, manifest)
+
+
+def _duplicate_first_plot_spec(packet: Path) -> None:
+    manifest = _read_manifest(packet)
+    manifest["plot_specs"].append(dict(manifest["plot_specs"][0]))
     _write_manifest(packet, manifest)

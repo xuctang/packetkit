@@ -50,6 +50,7 @@ COLUMN_REFERENCE_FIELDS = frozenset(
         "edge",
         "latitude",
         "longitude",
+        "sort_by",
     }
 )
 MULTI_COLUMN_REFERENCE_FIELDS = frozenset({"columns", "values", "groups"})
@@ -122,8 +123,12 @@ def _validate_manifest_shape(manifest: dict[str, Any], policy: PacketPolicy) -> 
         raise PacketProtocolError("manifest source must be an object")
     if isinstance(manifest["tables"], str) or not isinstance(manifest["tables"], list):
         raise PacketProtocolError("manifest tables must be a list")
+    if not manifest["tables"]:
+        raise PacketProtocolError("manifest tables must not be empty")
     if isinstance(manifest["plot_specs"], str) or not isinstance(manifest["plot_specs"], list):
         raise PacketProtocolError("manifest plot_specs must be a list")
+    if not manifest["plot_specs"]:
+        raise PacketProtocolError("manifest plot_specs must not be empty")
     if not isinstance(manifest["packet_size_bytes"], int) or manifest["packet_size_bytes"] < 0:
         raise PacketProtocolError("manifest packet_size_bytes must be a non-negative integer")
 
@@ -135,6 +140,7 @@ def _validate_tables(
 ) -> dict[str, set[str]]:
     table_columns: dict[str, set[str]] = {}
     seen_names: set[str] = set()
+    seen_paths: set[str] = set()
     for index, table in enumerate(manifest["tables"]):
         if not isinstance(table, dict):
             raise PacketProtocolError(f"manifest.tables[{index}] must be an object")
@@ -144,6 +150,10 @@ def _validate_tables(
             raise PacketProtocolError(f"duplicate table name in manifest: {name}")
         seen_names.add(name)
         path = _table_path(packet_dir, table["path"], policy)
+        path_text = str(table["path"])
+        if path_text in seen_paths:
+            raise PacketProtocolError(f"duplicate table path in manifest: {path_text}")
+        seen_paths.add(path_text)
         if not path.is_file():
             raise PacketProtocolError(f"listed table file is missing: {table['path']}")
         columns = _validate_column_contract(table["columns"], name, policy)
@@ -184,6 +194,8 @@ def _validate_primary_key(raw_primary_key: Any, table_name: str, columns: dict[s
     primary_key = tuple(raw_primary_key)
     if any(not isinstance(column, str) or not column for column in primary_key):
         raise PacketProtocolError(f"table {table_name} primary_key must contain only strings")
+    if len(set(primary_key)) != len(primary_key):
+        raise PacketProtocolError(f"table {table_name} primary_key contains duplicate columns")
     for column in primary_key:
         if column not in columns:
             raise PacketProtocolError(
@@ -248,12 +260,14 @@ def _validate_plot_specs(
         spec_path = _spec_path(packet_dir, entry["path"])
         if not spec_path.is_file():
             raise PacketProtocolError(f"listed plot spec file is missing: {entry['path']}")
+        if str(entry["path"]) in spec_paths:
+            raise PacketProtocolError(f"duplicate plot spec path in manifest: {entry['path']}")
         spec_paths.add(str(entry["path"]))
         spec = _load_json_object(spec_path, f"plot spec {entry['path']}")
         merged = dict(entry)
         merged.update(spec)
         _validate_single_plot_spec(merged, table_columns, policy)
-        for key in ("id", "kind", "table"):
+        for key in ("id", "path", "kind", "table"):
             if key in spec and spec[key] != entry[key]:
                 raise PacketProtocolError(f"plot spec {entry['path']} {key} does not match manifest")
         plot_id = merged["id"]

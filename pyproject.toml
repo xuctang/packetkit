@@ -7,6 +7,7 @@ name = "packetkit"
 version = "0.1.0"
 description = "Shared validation and finalization for lightweight research result packets."
 requires-python = ">=3.11"
+license = {file = "LICENSE"}
 
 [project.scripts]
 packetkit = "packetkit.cli:main"

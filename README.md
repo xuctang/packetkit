@@ -39,3 +39,7 @@ packetkit finalize --packet-dir plot_packets/study/packet --manifest manifest.js
 
 The policy file is repo-owned. It must not contain raw run paths, secrets, or
 source artifact payloads.
+
+## License
+
+MIT.
